@@ -1,4 +1,4 @@
-﻿define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'emby-scroller', 'emby-select'], function (BaseView, loading) {
+﻿define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-toggle', 'emby-scroller', 'emby-select'], function (BaseView, loading) {
     'use strict';
 
     function onSubmit(e) {
