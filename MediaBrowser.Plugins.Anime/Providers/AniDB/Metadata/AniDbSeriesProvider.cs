@@ -825,7 +825,7 @@ namespace MediaBrowser.Plugins.Anime.Providers.AniDB.Metadata
                 }
             }
 
-            return titles.Localize(metadataLanguages, Plugin.Instance.Configuration.PreferredTitleLanguage).Name;
+            return titles.Localize(metadataLanguages, Plugin.Instance.Configuration.PreferredTitleLanguage)?.Name;
         }
 
         private void ParseCreators(MetadataResult<Series> series, XmlReader reader)
@@ -948,34 +948,71 @@ namespace MediaBrowser.Plugins.Anime.Providers.AniDB.Metadata
     {
         public static Title Localize(this List<Title> titles, CultureDto[] metadataLanguages, TitleLanguageOption languageOption)
         {
+            var availableTitles = titles.Where(t => !string.IsNullOrWhiteSpace(t.Name)).ToList();
+
             if (languageOption == TitleLanguageOption.Romaji)
             {
-                var romaji = titles.FirstOrDefault(t => string.Equals(t.Language, "x-jat", StringComparison.OrdinalIgnoreCase) && string.Equals(t.Type, "main", StringComparison.OrdinalIgnoreCase));
+                var romaji = availableTitles.FirstOrDefault(t => string.Equals(t.Language, "x-jat", StringComparison.OrdinalIgnoreCase) && string.Equals(t.Type, "main", StringComparison.OrdinalIgnoreCase));
                 if (romaji != null)
                 {
                     return romaji;
                 }
             }
 
-            var titlesMatchingLanguage = titles
-                .Where(i => string.IsNullOrEmpty(i.Language) || metadataLanguages.Any(m => m.ContainsLanguage(i.Language)))
-                .OrderBy(i => Array.FindIndex(metadataLanguages, m => m.ContainsLanguage(i.Language)) * -10000)
-                .ToList();
-
-            // prefer an official title, else look for a synonym
-            var localized = titlesMatchingLanguage.FirstOrDefault(t => string.Equals(t.Type, "main", StringComparison.OrdinalIgnoreCase)) ??
-                            titlesMatchingLanguage.FirstOrDefault(t => string.Equals(t.Type, "official", StringComparison.OrdinalIgnoreCase)) ??
-                            titlesMatchingLanguage.FirstOrDefault(t => string.Equals(t.Type, "synonym", StringComparison.OrdinalIgnoreCase));
-
-            if (localized != null)
+            // Apply title type priority within each language in Emby's preference order.
+            foreach (var language in metadataLanguages ?? Array.Empty<CultureDto>())
             {
-                return localized;
+                var localized = FindLocalizedTitle(availableTitles.Where(t =>
+                    !string.IsNullOrEmpty(t.Language) && language.ContainsLanguage(t.Language))) ??
+                    FindParentCultureTitle(availableTitles, language.TwoLetterISOLanguageName);
+                if (localized != null)
+                {
+                    return localized;
+                }
             }
 
-            // return the main title (romaji)
+            return FindLocalizedTitle(availableTitles.Where(t => string.IsNullOrEmpty(t.Language))) ??
+                availableTitles.FirstOrDefault(t => string.Equals(t.Type, "main", StringComparison.OrdinalIgnoreCase)) ??
+                availableTitles.FirstOrDefault(t => string.Equals(t.Type, "official", StringComparison.OrdinalIgnoreCase)) ??
+                availableTitles.FirstOrDefault();
+        }
+
+        private static Title FindParentCultureTitle(List<Title> titles, string languageCode)
+        {
+            if (string.IsNullOrEmpty(languageCode) || languageCode.IndexOf('-') < 0)
+            {
+                return null;
+            }
+
+            CultureInfo culture;
+            try
+            {
+                culture = CultureInfo.GetCultureInfo(languageCode);
+            }
+            catch (CultureNotFoundException)
+            {
+                return null;
+            }
+
+            for (var parent = culture.Parent; parent.Name.Length > 0; parent = parent.Parent)
+            {
+                var localized = FindLocalizedTitle(titles.Where(t =>
+                    string.Equals(t.Language, parent.Name, StringComparison.OrdinalIgnoreCase)));
+                if (localized != null)
+                {
+                    return localized;
+                }
+            }
+
+            return null;
+        }
+
+        private static Title FindLocalizedTitle(IEnumerable<Title> titles)
+        {
             return titles.FirstOrDefault(t => string.Equals(t.Type, "main", StringComparison.OrdinalIgnoreCase)) ??
                 titles.FirstOrDefault(t => string.Equals(t.Type, "official", StringComparison.OrdinalIgnoreCase)) ??
-                titles.FirstOrDefault();
+                titles.FirstOrDefault(t => string.Equals(t.Type, "synonym", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(t.Type, "syn", StringComparison.OrdinalIgnoreCase));
         }
     }
 }
